@@ -47,6 +47,7 @@
   .questions { padding: 16px 20px; align-self: start; }
   .questions fieldset { margin-bottom: 14px; }
   .definition { font-size: 14px; border-left: 3px solid #ffd54a; padding-left: 10px; margin-bottom: 14px; }
+  .help { font-size: 13px; line-height: 1.4; margin: 0 0 6px; }
   .options { display: grid; gap: 6px; }
   .options.two { grid-template-columns: 1fr 1fr; }
   .options.two button:nth-child(3) { grid-column: 1 / -1; }
@@ -84,6 +85,7 @@
     .questions .options { grid-template-columns: 1fr 1fr; }
     .questions .options button { font-size: 14px; line-height: 1.3; min-height: 40px; }
     .questions kbd { display: none; }
+    .questions .help { font-size: 12px; line-height: 1.35; margin-bottom: 4px; }
     .definition { font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
   }
 </style>
@@ -161,6 +163,9 @@ const COLUMNS = ["reader", "session", "order_index", "image_id", "viewpoint", "c
 const VIEWPOINT = { id: "viewpoint", title: "Viewpoint", two: true, options: [
   { value: "parallel", label: "parallel", key: "P" }, { value: "vertical", label: "vertical", key: "V" },
   { value: "unknown", label: "모르겠다", key: "U" }] };
+const ARTIFACT = { id: "artifact_none", title: "눈에 띄는 아티팩트", two: true,
+  help: "색이 지나치게 진함, 반복되는 무늬, 실제로 있을 수 없는 구조, 병변이 겹치거나 일그러짐 중 하나라도 있으면 '있음'",
+  options: [{ value: "0", label: "있음", key: "1" }, { value: "1", label: "없음", key: "2" }] };
 const LESION = { id: "lesion_score", title: "윤곽선 안에 병변이 있고 경계가 맞는가", options: [
   { value: "1", label: "병변 없음 또는 불일치", key: "1" },
   { value: "2", label: "부분적으로 일치", key: "2" },
@@ -168,8 +173,8 @@ const LESION = { id: "lesion_score", title: "윤곽선 안에 병변이 있고 �
 const SESSIONS = {
   Q: { name: "자격 시험", questions: [VIEWPOINT],
        guide: ["처음 몇 장은 연습입니다. 답을 제출하면 정답을 보여 줍니다.", "이어지는 시험 영상에서는 정답을 보여 주지 않습니다."] },
-  S1: { name: "1차 판독 전반부", questions: [VIEWPOINT], guide: [] },
-  S2: { name: "1차 판독 후반부", questions: [VIEWPOINT], guide: [] },
+  S1: { name: "1차 판독 전반부", questions: [VIEWPOINT, ARTIFACT], guide: [] },
+  S2: { name: "1차 판독 후반부", questions: [VIEWPOINT, ARTIFACT], guide: [] },
   S3: { name: "병변 판정", questions: [LESION],
        guide: ["노란 윤곽선 안에 병변이 있고, 병변의 경계가 윤곽선과 맞는지 판정합니다.", "S1과 S2를 모두 마친 뒤에 진행합니다."] }
 };
@@ -298,6 +303,7 @@ function drawGuide() {
   for (const q of info.questions) {
     const li = el("li", { textContent: q.title + ": " });
     q.options.forEach((o, i) => li.append(i ? " / " : "", el("kbd", { textContent: o.key }), o.label));
+    if (q.help) li.append(el("div", { className: "help", textContent: q.help }));
     list.append(li);
   }
   if (info.questions.includes(VIEWPOINT)) list.append(el("li", { textContent: "어느 쪽인지 판단할 수 없을 때만 '모르겠다'를 고릅니다." }));
@@ -339,7 +345,7 @@ function buildForm() {
       b.dataset.value = o.value;
       box.append(b);
     }
-    return el("fieldset", {}, el("legend", { textContent: q.title }), box);
+    return el("fieldset", {}, el("legend", { textContent: q.title }), ...(q.help ? [el("p", { className: "help", textContent: q.help })] : []), box);
   }));
 }
 function choose(q, o) {
