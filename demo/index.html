@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="data:,">
+<title>영상 판독</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; background: #808080; color: #fff; word-break: keep-all;
+         font: 16px/1.5 "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+  .panel { background: #484848; border-radius: 8px; padding: 20px 24px; }
+  .page { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 0 0 8px; }
+  p:last-child { margin-bottom: 0; }
+  ul { margin: 0; padding-left: 20px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+  legend, .label { font-weight: 700; padding: 0; margin-bottom: 6px; display: block; }
+  .sessions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  button { font: inherit; color: #fff; background: #5e5e5e; border: 1px solid #a8a8a8; border-radius: 6px;
+           padding: 8px 12px; cursor: pointer; text-align: left; touch-action: manipulation; }
+  @media (hover: hover) { button:hover:not(:disabled):not([aria-pressed=true]) { background: #6c6c6c; } }
+  button:focus-visible, input:focus-visible { outline: 3px solid #ffd54a; outline-offset: 2px; }
+  button[aria-pressed=true] { background: #fff; color: #111; border-color: #fff; font-weight: 700; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .primary { background: #1d5fb0; border-color: #9cc2ee; font-weight: 700; text-align: center; }
+  @media (hover: hover) { .primary:hover:not(:disabled):not([aria-pressed=true]) { background: #2a70c6; } }
+  .sessions small { display: block; font-weight: 400; }
+  .status { margin: 6px 0 0; font-size: 14px; min-height: 21px; }
+  .bad { color: #ffd0c8; font-weight: 700; }
+  .good { color: #cdf3cd; }
+  .notice { background: #fff3c4; color: #3a2c00; padding: 8px 16px; text-align: center; font-weight: 700; }
+  kbd { font: 13px/1 Consolas, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 2px 6px; margin-right: 8px; opacity: .85; }
+
+  .bar { display: flex; align-items: center; gap: 16px; padding: 8px 20px; background: #484848; }
+  .bar .count { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .track { flex: 1; height: 6px; background: #6c6c6c; border-radius: 3px; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: #dcdcdc; }
+  .bar button { padding: 4px 12px; font-size: 14px; }
+  .reading { display: grid; grid-template-columns: 512px minmax(340px, 420px); gap: 24px; justify-content: center; padding: 20px; }
+  canvas { width: 512px; height: 512px; display: block; background: #808080; }
+  .questions { padding: 16px 20px; align-self: start; }
+  .questions fieldset { margin-bottom: 14px; }
+  .definition { font-size: 14px; border-left: 3px solid #ffd54a; padding-left: 10px; margin-bottom: 14px; }
+  .options { display: grid; gap: 6px; }
+  .options.two { grid-template-columns: 1fr 1fr; }
+  .options button { padding: 6px 10px; }
+  .feedback { margin-bottom: 12px; padding: 10px 12px; border-radius: 6px; background: #fff; color: #111; font-weight: 700; }
+  #next { width: 100%; padding: 11px; }
+  #end button { margin: 4px 4px 4px 0; }
+  @media (max-width: 940px) { .reading { grid-template-columns: 512px; } }
+  /* 휴대전화 세로: 영상은 화면 폭에 맞추고, 답을 고르는 동안 위에 고정한다. */
+  @media (max-width: 559px) {
+    .page { padding: 12px 10px 32px; gap: 10px; }
+    .panel { padding: 14px 16px; }
+    .sessions { grid-template-columns: 1fr 1fr; }
+    .bar { gap: 10px; padding: 5px 10px; white-space: nowrap; font-size: 14px; }
+    .wide { display: none; }
+    .reading { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
+    .stage { position: sticky; top: 0; z-index: 1; background: #808080; padding: 6px 10px; }
+    canvas { width: 100%; height: auto; aspect-ratio: 1; }
+  }
+  /* 휴대전화 가로: 영상은 화면 높이에 맞추고 질문을 옆에 둔다. */
+  @media (orientation: landscape) and (max-height: 559px) and (pointer: coarse) {
+    .bar { padding: 4px 12px; }
+    .reading { grid-template-columns: min(512px, calc(100vh - 12px)) minmax(0, 1fr); gap: 10px; padding: 6px 10px; }
+    .stage { position: sticky; top: 6px; align-self: start; padding: 0; }
+    canvas { width: 100%; height: auto; aspect-ratio: 1; }
+  }
+  @media (max-width: 559px), (orientation: landscape) and (max-height: 559px) and (pointer: coarse) {
+    .questions { border-radius: 0; padding: 8px 10px 12px; }
+    .questions fieldset { margin-bottom: 8px; }
+    .questions legend { font-size: 14px; margin-bottom: 3px; }
+    .questions .options { grid-template-columns: 1fr 1fr; }
+    .questions .options button { font-size: 14px; line-height: 1.3; min-height: 40px; }
+    .questions kbd { display: none; }
+    .definition { font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
+  }
+</style>
+</head>
+<body>
+<div id="notice" class="notice" role="alert" hidden></div>
+
+<main id="start" class="page">
+  <section class="panel">
+    <h1>영상 판독</h1>
+    <p id="intro">불러오는 중입니다.</p>
+  </section>
+  <section class="panel" id="chooser" hidden>
+    <fieldset>
+      <legend>세션</legend>
+      <div class="sessions" id="sessions"></div>
+      <p class="status" id="sessionStatus"></p>
+      <label id="doneRow" hidden><input type="checkbox" id="doneCheck"> <span id="doneText"></span></label>
+    </fieldset>
+    <button id="begin" class="primary" disabled>시작</button>
+    <p class="status" id="loadStatus" aria-live="polite"></p>
+  </section>
+  <section class="panel" id="guide" hidden></section>
+  <section class="panel" id="rules" hidden>
+    <h2>알아 둘 점</h2>
+    <ul>
+      <li>되도록 화면이 큰 PC의 Chrome이나 Edge에서 화면 확대 비율 100%로 진행해 주세요. 휴대전화에서는 Chrome이나 Safari로 열어 주세요.</li>
+      <li>한번 시작한 기기에서 끝까지 진행하고, 창은 하나만 열어 주세요.</li>
+      <li>답은 제출할 때마다 이 브라우저에 저장됩니다. 쉬었다가 할 때는 같은 컴퓨터의 같은 브라우저에서 이 링크를 다시 열면 이어집니다.</li>
+      <li>시크릿(InPrivate) 창을 쓰거나 방문 기록을 지우면 저장된 답이 사라집니다. 휴대전화에서는 며칠 동안 열지 않아도 사라질 수 있으니, 시작한 세션은 되도록 그날 마쳐 주세요.</li>
+      <li>답은 자동으로 전송되지 않습니다. 세션을 마치면 다운로드되는 결과 파일을 담당자에게 보내 주세요.</li>
+      <li>모든 세션이 끝날 때까지 다른 판독자와 영상이나 답에 대해 의논하지 마세요.</li>
+    </ul>
+  </section>
+</main>
+
+<main id="read" hidden>
+  <div class="bar">
+    <span id="who"></span>
+    <span class="count" id="count"></span>
+    <div class="track"><div class="fill" id="fill"></div></div>
+    <button id="backup">중간 백업<span class="wide"> 다운로드</span></button>
+  </div>
+  <div class="reading">
+    <div class="stage"><canvas id="view" width="512" height="512" role="img" aria-label="판독할 영상"></canvas></div>
+    <section class="panel questions">
+      <p class="definition" id="definition"></p>
+      <div id="form"></div>
+      <div id="feedback" class="feedback" role="status" hidden></div>
+      <button id="next" class="primary" disabled>다음</button>
+    </section>
+  </div>
+</main>
+
+<main id="end" class="page" hidden>
+  <section class="panel">
+    <h1>세션을 마쳤습니다</h1>
+    <p id="endText"></p>
+    <p>다운로드된 결과 파일(CSV)을 담당자에게 보내 주세요. 답은 자동으로 전송되지 않습니다. 파일이 보이지 않으면 아래 버튼으로 다시 받을 수 있습니다.</p>
+    <p id="endNext"></p>
+    <button id="share" class="primary" hidden>결과 파일 보내기</button>
+    <button id="again" class="primary">결과 CSV 다시 받기</button>
+    <button id="home">처음 화면으로</button>
+  </section>
+</main>
+
+<script>
+"use strict";
+const DEFINITION = "영상 중앙에 lumen(장관 내강)이 보이면 parallel, 보이지 않으면 vertical.";
+const COLUMNS = ["reader", "session", "order_index", "image_id", "viewpoint", "confidence",
+  "artifact_oversaturation", "artifact_repetitive", "artifact_anatomy", "artifact_lesion", "artifact_none",
+  "lesion_score", "shown_at", "submitted_at", "duration_ms"];
+const VIEWPOINT = { id: "viewpoint", title: "Viewpoint", two: true, options: [
+  { value: "parallel", label: "parallel", key: "P" }, { value: "vertical", label: "vertical", key: "V" }] };
+const CONFIDENCE = { id: "confidence", title: "확신도", two: true, options: [
+  { value: "certain", label: "확실함", key: "1" }, { value: "uncertain", label: "애매함", key: "2" }] };
+const ARTIFACT = { id: "artifact", title: "아티팩트 (해당하는 것 모두)", many: true, options: [
+  { value: "artifact_oversaturation", label: "색 과포화", key: "3" },
+  { value: "artifact_repetitive", label: "반복 텍스처나 격자 무늬", key: "4" },
+  { value: "artifact_anatomy", label: "해부학적으로 불가능한 구조", key: "5" },
+  { value: "artifact_lesion", label: "병변 중복 또는 왜곡", key: "6" },
+  { value: "artifact_none", label: "없음", key: "0", alone: true }] };
+const LESION = { id: "lesion_score", title: "윤곽선 안에 병변이 있고 경계가 맞는가", options: [
+  { value: "1", label: "병변 없음 또는 불일치", key: "1" },
+  { value: "2", label: "부분적으로 일치", key: "2" },
+  { value: "3", label: "잘 일치", key: "3" }] };
+const SESSIONS = {
+  Q: { name: "자격 시험", questions: [VIEWPOINT],
+       guide: ["처음 몇 장은 연습입니다. 답을 제출하면 정답을 보여 줍니다.", "이어지는 시험 영상에서는 정답을 보여 주지 않습니다."] },
+  S1: { name: "1차 판독 전반부", questions: [VIEWPOINT, CONFIDENCE, ARTIFACT], guide: [] },
+  S2: { name: "1차 판독 후반부", questions: [VIEWPOINT, CONFIDENCE, ARTIFACT], guide: [] },
+  S3: { name: "병변 판정", questions: [LESION],
+       guide: ["노란 윤곽선 안에 병변이 있고, 병변의 경계가 윤곽선과 맞는지 판정합니다.", "S1과 S2를 모두 마친 뒤에 진행합니다."] }
+};
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+const NAMES = Object.keys(SESSIONS);
+const reader = (new URLSearchParams(location.search).get("r") || "").trim().toUpperCase();   // 개인 링크의 판독자 코드
+let index = null, session = null, busy = false, files = new Map();   // files: 영상 ID → PNG
+let run = null;        // { reader, session, order, training, responses }
+let answer = {}, phase = "idle", shownAt = null, shownTick = 0, token = 0;
+
+/* ---------- 저장 ---------- */
+const storeKey = (reader, s) => `reader_tool/v1/${reader}/${s}`;
+function load(reader, s) {
+  try {
+    const d = JSON.parse(localStorage.getItem(storeKey(reader, s)));
+    return d && Array.isArray(d.order) && Array.isArray(d.responses) ? d : null;
+  } catch { return null; }
+}
+function save() {
+  try {
+    localStorage.setItem(storeKey(run.reader, run.session),
+      JSON.stringify({ order: run.order, responses: run.responses, width: run.width }));
+    notify("");
+  } catch {
+    notify("이 브라우저에 응답을 저장하지 못했습니다. 창을 닫지 말고, '중간 백업 다운로드'로 자주 저장해 주세요.");
+  }
+}
+function notify(text) { $("notice").textContent = text; $("notice").hidden = !text; }
+
+/* ---------- 시작 화면 ---------- */
+const orderOf = s => index.orders[reader][s].order;
+const countOf = s => load(reader, s)?.responses.length ?? 0;
+const finished = s => countOf(s) >= orderOf(s).length;
+function setStatus(id, text, bad) { $(id).textContent = text; $(id).className = "status " + (bad ? "bad" : "good"); }
+
+async function init() {
+  const say = text => { $("intro").textContent = text; };
+  if (!reader) return say("담당자에게 받은 개인 링크로 접속해 주세요.");
+  if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|\bLine\//i.test(navigator.userAgent))
+    return say("카카오톡 같은 앱 안에서 열린 화면에서는 답이 사라지거나 결과 파일을 받지 못할 수 있습니다. 메뉴에서 '다른 브라우저로 열기'를 누르거나, 링크를 복사해 Chrome이나 Safari에서 열어 주세요.");
+  try {
+    const res = await fetch("data/index.json", { cache: "no-cache" });
+    if (!res.ok) throw 0;
+    index = await res.json();
+  } catch { return say("판독 자료를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요."); }
+  if (!Object.hasOwn(index.orders, reader)) return say("링크의 판독자 코드가 올바르지 않습니다. 담당자에게 받은 링크를 다시 확인해 주세요.");
+  for (const s of NAMES) {
+    const b = el("button", { type: "button", onclick: () => { session = s; $("doneCheck").checked = false; setStatus("loadStatus", ""); refreshStart(); } },
+      s, el("small"));
+    b.dataset.session = s;
+    $("sessions").append(b);
+  }
+  const next = NAMES.find(s => !finished(s));
+  session = next || NAMES.at(-1);
+  say(next ? `판독자 ${reader}. 다음에 할 세션이 골라져 있습니다. 시작을 누르면 영상이 한 장씩 나옵니다.` : `판독자 ${reader}. 모든 세션을 마쳤습니다. 감사합니다.`);
+  $("chooser").hidden = $("rules").hidden = false;
+  refreshStart();
+}
+
+function refreshStart() {
+  if (!session) return;
+  for (const b of $("sessions").children) {
+    const s = b.dataset.session, n = countOf(s), total = orderOf(s).length;
+    b.setAttribute("aria-pressed", String(s === session));
+    b.disabled = busy;
+    b.lastChild.textContent = n >= total ? "완료" : n ? `${n} / ${total}장` : `${total}장`;
+  }
+  drawGuide();
+  const before = load(reader, session), n = countOf(session), total = orderOf(session).length;
+  const differs = before && JSON.stringify(before.order) !== JSON.stringify(orderOf(session));
+  const missing = n ? [] : NAMES.slice(0, NAMES.indexOf(session)).filter(s => !finished(s));
+  $("doneRow").hidden = !missing.length;
+  $("doneText").textContent = `이 브라우저에 ${missing.join(", ")} 완료 기록이 없습니다. 다른 곳에서 이미 마쳤습니다.`;
+  if (differs) setStatus("sessionStatus", "이 브라우저에 같은 판독자와 세션의 다른 순서 기록이 있습니다. 담당자에게 알려 주세요.", true);
+  else setStatus("sessionStatus", SESSIONS[session].name + (session === "S1" && !n ? ": Q 결과를 보내고 담당자의 안내를 받은 뒤 시작해 주세요." : ""));
+  $("begin").textContent = busy ? "불러오는 중" : n >= total ? "결과 보기 (완료한 세션)" : n ? `이어서 시작 (${n + 1} / ${total})` : "시작";
+  $("begin").disabled = Boolean(busy || differs || (missing.length && !$("doneCheck").checked));
+}
+
+/* 세션의 영상을 시작 전에 모두 받아 둔다. 판독 시간에 전송 시간이 섞이지 않고, 도중에 인터넷이 끊겨도 된다. */
+async function loadImages(s) {
+  const parts = index.sessions[s], total = parts.reduce((a, p) => a + p.bytes, 0), map = new Map();
+  let got = 0;
+  await Promise.all(parts.map(async p => {
+    const res = await fetch(p.file);
+    if (!res.ok) throw new Error(p.file);
+    const stream = res.body.getReader(), chunks = [];
+    for (let r; !(r = await stream.read()).done;) {
+      chunks.push(r.value);
+      got += r.value.length;
+      setStatus("loadStatus", `영상을 불러오는 중입니다. ${Math.min(100, Math.floor(100 * got / total))}%`);
+    }
+    const blob = new Blob(chunks);
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2, "0")).join("");
+    if (hash !== p.sha256) throw new Error(p.file);
+    for (const [id, start, size] of p.images) map.set(id, blob.slice(start, start + size, "image/png"));
+  }));
+  if (!orderOf(s).every(id => map.has(id))) throw new Error(s);
+  return map;
+}
+
+function drawGuide() {
+  const g = $("guide");
+  g.hidden = !session;
+  if (!session) return;
+  const info = SESSIONS[session];
+  g.replaceChildren(el("h2", { textContent: `${session} 안내` }));
+  if (info.questions.includes(VIEWPOINT)) g.append(el("p", { className: "definition", textContent: DEFINITION }));
+  const list = el("ul");
+  for (const t of info.guide) list.append(el("li", { textContent: t }));
+  for (const q of info.questions) {
+    const li = el("li", { textContent: q.title + ": " });
+    q.options.forEach((o, i) => li.append(i ? " / " : "", el("kbd", { textContent: o.key }), o.label));
+    list.append(li);
+  }
+  if (info.questions.includes(ARTIFACT)) list.append(el("li", { textContent: "'없음'은 다른 아티팩트와 함께 고를 수 없습니다." }));
+  list.append(el("li", {}, el("kbd", { textContent: "Enter" }), "다음 영상"));
+  list.append(el("li", { textContent: "이전 영상으로 돌아갈 수 없고, 제출한 답은 고칠 수 없습니다." }));
+  g.append(list);
+}
+
+$("doneCheck").addEventListener("change", refreshStart);
+$("begin").addEventListener("click", async () => {
+  refreshStart();
+  if ($("begin").disabled) return;
+  if (!finished(session)) {
+    busy = true;
+    refreshStart();
+    try { files = await loadImages(session); setStatus("loadStatus", ""); }
+    catch { return setStatus("loadStatus", "영상을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.", true); }
+    finally { busy = false; refreshStart(); }
+  }
+  const before = load(reader, session), { order, training = {} } = index.orders[reader][session];
+  run = { reader, session, order, training, responses: before ? before.responses : [], width: before?.width };
+  $("start").hidden = true;
+  if (run.responses.length === run.order.length) return finish(false);
+  save();
+  navigator.storage?.persist?.().catch(() => {});   // 브라우저가 저장된 답을 스스로 지우지 않게 요청한다
+  $("read").hidden = false;
+  $("who").textContent = `${run.reader} · ${run.session}`;
+  const hasView = SESSIONS[run.session].questions.includes(VIEWPOINT);
+  $("definition").textContent = hasView ? DEFINITION : "노란 윤곽선 안의 병변을 봅니다.";
+  showNext();
+});
+
+/* ---------- 판독 화면 ---------- */
+function buildForm() {
+  $("form").replaceChildren(...SESSIONS[run.session].questions.map(q => {
+    const box = el("div", { className: "options" + (q.two ? " two" : "") });
+    for (const o of q.options) {
+      const b = el("button", { type: "button", onclick: () => choose(q, o) }, el("kbd", { textContent: o.key }), o.label);
+      b.dataset.value = o.value;
+      box.append(b);
+    }
+    return el("fieldset", {}, el("legend", { textContent: q.title }), box);
+  }));
+}
+function choose(q, o) {
+  if (phase !== "answer") return;
+  if (!q.many) answer[q.id] = new Set([o.value]);
+  else {
+    const set = answer[q.id] || new Set();
+    if (set.has(o.value)) set.delete(o.value);
+    else {
+      if (o.alone) set.clear();
+      else q.options.filter(x => x.alone).forEach(x => set.delete(x.value));
+      set.add(o.value);
+    }
+    answer[q.id] = set;
+  }
+  refreshForm();
+}
+const complete = () => SESSIONS[run.session].questions.every(q => answer[q.id] && answer[q.id].size > 0);
+function refreshForm() {
+  const picked = new Set(Object.values(answer).flatMap(s => [...s]));
+  for (const b of $("form").querySelectorAll("button")) {
+    b.setAttribute("aria-pressed", String(picked.has(b.dataset.value)));
+    b.disabled = phase !== "answer";
+  }
+  $("next").disabled = !(phase === "feedback" || (phase === "answer" && complete()));
+}
+
+async function showNext() {
+  const i = run.responses.length, n = run.order.length;
+  if (i >= n) return finish(true);
+  const id = run.order[i], mine = ++token;
+  phase = "loading";
+  answer = {};
+  buildForm();
+  refreshForm();
+  if (document.activeElement) document.activeElement.blur();
+  $("feedback").hidden = true;
+  const training = Object.hasOwn(run.training, id);
+  $("next").textContent = training ? "제출" : "다음";
+  $("count").textContent = `${i + 1} / ${n}` + (run.session === "Q" ? (training ? " (연습)" : " (시험)") : "");
+  $("fill").style.width = `${100 * i / n}%`;
+  const ctx = $("view").getContext("2d");
+  ctx.clearRect(0, 0, 512, 512);
+  scrollTo(0, 0);
+  let bitmap;
+  try { bitmap = await createImageBitmap(files.get(id)); }
+  catch { notify(`영상 ${id}을(를) 열 수 없습니다. 담당자에게 알려 주세요.`); return; }
+  if (mine !== token) return;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, 0, 0, 512, 512);
+  bitmap.close();
+  requestAnimationFrame(() => {
+    if (mine !== token) return;
+    shownAt = new Date();
+    shownTick = performance.now();
+    phase = "answer";
+    refreshForm();
+  });
+}
+
+function submit() {
+  if (phase === "feedback") return showNext();
+  if (phase !== "answer" || !complete()) return;
+  const stored = load(run.reader, run.session);
+  if (stored && stored.responses.length > run.responses.length) {   // 다른 창에서 이미 진행한 경우
+    run.responses = stored.responses;
+    showNext();
+    return notify("다른 창에서 이 세션을 더 진행한 기록이 있어 그 다음 영상으로 옮겼습니다. 창은 하나만 열어 주세요.");
+  }
+  const id = run.order[run.responses.length];
+  const row = Object.fromEntries(COLUMNS.map(c => [c, ""]));
+  Object.assign(row, { reader: run.reader, session: run.session, order_index: run.responses.length + 1, image_id: id,
+    shown_at: shownAt.toISOString(), submitted_at: new Date().toISOString(),
+    duration_ms: Math.round(performance.now() - shownTick) });
+  for (const q of SESSIONS[run.session].questions) {
+    if (q.many) for (const o of q.options) row[o.value] = answer[q.id].has(o.value) ? 1 : 0;
+    else row[q.id] = [...answer[q.id]][0];
+  }
+  run.responses.push(row);
+  const width = Math.round($("view").getBoundingClientRect().width);   // 영상이 표시된 크기(CSS px). 세션에서 가장 작았던 값을 파일명에 남긴다
+  run.width = Math.min(run.width ?? width, width);
+  save();
+  if (!Object.hasOwn(run.training, id)) return showNext();
+  phase = "feedback";
+  refreshForm();
+  const right = run.training[id];
+  $("feedback").textContent = `${row.viewpoint === right ? "맞았습니다." : "틀렸습니다."} 정답: ${right}`;
+  $("feedback").hidden = false;
+  $("next").textContent = "다음";
+}
+$("next").addEventListener("click", submit);
+
+// 한글 입력 상태에서도 동작하도록 글자가 아니라 자판 위치(code)로 판단한다.
+document.addEventListener("keydown", e => {
+  if ($("read").hidden || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === "Enter" || e.code === "NumpadEnter") {
+    e.preventDefault();
+    if (!e.repeat && !$("next").disabled) submit();
+    return;
+  }
+  if (e.repeat) return;
+  for (const q of SESSIONS[run.session].questions)
+    for (const o of q.options)
+      if (e.code === "Key" + o.key || e.code === "Digit" + o.key || e.code === "Numpad" + o.key) {
+        e.preventDefault();
+        return choose(q, o);
+      }
+});
+
+/* ---------- 결과 파일 ---------- */
+function resultFile(prefix) {
+  const t = new Date(), p = x => String(x).padStart(2, "0");
+  const stamp = `${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
+  const text = [COLUMNS, ...run.responses.map(r => COLUMNS.map(c => r[c]))].map(r => r.join(",")).join("\n") + "\n";
+  return new File([text], `${prefix}_${run.reader}_${run.session}_${stamp}${run.width ? `_w${run.width}` : ""}.csv`, { type: "text/csv" });
+}
+function download(prefix) {
+  const file = resultFile(prefix);
+  const a = el("a", { href: URL.createObjectURL(file), download: file.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$("backup").addEventListener("click", e => { download("backup"); e.currentTarget.blur(); });
+$("again").addEventListener("click", () => download("responses"));
+$("share").addEventListener("click", () => navigator.share({ files: [resultFile("responses")] }).catch(() => {}));
+$("home").addEventListener("click", () => location.reload());
+function finish(auto) {
+  phase = "done";
+  token++;
+  $("read").hidden = true;
+  $("end").hidden = false;
+  $("endText").textContent = `판독자 ${run.reader}, 세션 ${run.session}: ${run.responses.length}장을 모두 판독했습니다.`;
+  $("endNext").textContent = run.session === "Q" ? "S1은 담당자의 안내를 받은 뒤 시작해 주세요." : run.session === "S3" ? "판독이 모두 끝났습니다. 감사합니다." : "";
+  $("share").hidden = !(matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [resultFile("responses")] }));
+  scrollTo(0, 0);
+  if (auto) download("responses");
+}
+init();
+</script>
+</body>
+</html>
