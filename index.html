@@ -49,6 +49,7 @@
   .definition { font-size: 14px; border-left: 3px solid #ffd54a; padding-left: 10px; margin-bottom: 14px; }
   .options { display: grid; gap: 6px; }
   .options.two { grid-template-columns: 1fr 1fr; }
+  .options.two button:nth-child(3) { grid-column: 1 / -1; }
   .options button { padding: 6px 10px; }
   .feedback { margin-bottom: 12px; padding: 10px 12px; border-radius: 6px; background: #fff; color: #111; font-weight: 700; }
   #next { width: 100%; padding: 11px; }
@@ -65,11 +66,15 @@
     .stage { position: sticky; top: 0; z-index: 1; background: #808080; padding: 6px 10px; }
     canvas { width: 100%; height: auto; aspect-ratio: 1; }
   }
-  /* 휴대전화 가로: 영상은 화면 높이에 맞추고 질문을 옆에 둔다. */
+  /* 휴대전화 가로: 영상은 화면 높이에 맞추고 진행 표시와 질문을 옆에 둔다. */
   @media (orientation: landscape) and (max-height: 559px) and (pointer: coarse) {
-    .bar { padding: 4px 12px; }
-    .reading { grid-template-columns: min(512px, calc(100vh - 12px)) minmax(0, 1fr); gap: 10px; padding: 6px 10px; }
-    .stage { position: sticky; top: 6px; align-self: start; padding: 0; }
+    #read { display: grid; grid-template-columns: min(512px, calc(100vh - 12px)) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 6px 10px; padding: 6px 10px; }
+    @supports (height: 100dvh) { #read { grid-template-columns: min(512px, calc(100dvh - 12px)) minmax(0, 1fr); } }
+    .bar { grid-area: 1 / 2; gap: 10px; padding: 3px 10px; white-space: nowrap; font-size: 14px; }
+    .wide { display: none; }
+    .reading { display: contents; }
+    .questions { grid-area: 2 / 2; }
+    .stage { grid-area: 1 / 1 / 3 / 2; position: sticky; top: 6px; align-self: start; padding: 0; }
     canvas { width: 100%; height: auto; aspect-ratio: 1; }
   }
   @media (max-width: 559px), (orientation: landscape) and (max-height: 559px) and (pointer: coarse) {
@@ -154,15 +159,8 @@ const COLUMNS = ["reader", "session", "order_index", "image_id", "viewpoint", "c
   "artifact_oversaturation", "artifact_repetitive", "artifact_anatomy", "artifact_lesion", "artifact_none",
   "lesion_score", "shown_at", "submitted_at", "duration_ms"];
 const VIEWPOINT = { id: "viewpoint", title: "Viewpoint", two: true, options: [
-  { value: "parallel", label: "parallel", key: "P" }, { value: "vertical", label: "vertical", key: "V" }] };
-const CONFIDENCE = { id: "confidence", title: "확신도", two: true, options: [
-  { value: "certain", label: "확실함", key: "1" }, { value: "uncertain", label: "애매함", key: "2" }] };
-const ARTIFACT = { id: "artifact", title: "아티팩트 (해당하는 것 모두)", many: true, options: [
-  { value: "artifact_oversaturation", label: "색 과포화", key: "3" },
-  { value: "artifact_repetitive", label: "반복 텍스처나 격자 무늬", key: "4" },
-  { value: "artifact_anatomy", label: "해부학적으로 불가능한 구조", key: "5" },
-  { value: "artifact_lesion", label: "병변 중복 또는 왜곡", key: "6" },
-  { value: "artifact_none", label: "없음", key: "0", alone: true }] };
+  { value: "parallel", label: "parallel", key: "P" }, { value: "vertical", label: "vertical", key: "V" },
+  { value: "unknown", label: "모르겠다", key: "U" }] };
 const LESION = { id: "lesion_score", title: "윤곽선 안에 병변이 있고 경계가 맞는가", options: [
   { value: "1", label: "병변 없음 또는 불일치", key: "1" },
   { value: "2", label: "부분적으로 일치", key: "2" },
@@ -170,8 +168,8 @@ const LESION = { id: "lesion_score", title: "윤곽선 안에 병변이 있고 �
 const SESSIONS = {
   Q: { name: "자격 시험", questions: [VIEWPOINT],
        guide: ["처음 몇 장은 연습입니다. 답을 제출하면 정답을 보여 줍니다.", "이어지는 시험 영상에서는 정답을 보여 주지 않습니다."] },
-  S1: { name: "1차 판독 전반부", questions: [VIEWPOINT, CONFIDENCE, ARTIFACT], guide: [] },
-  S2: { name: "1차 판독 후반부", questions: [VIEWPOINT, CONFIDENCE, ARTIFACT], guide: [] },
+  S1: { name: "1차 판독 전반부", questions: [VIEWPOINT], guide: [] },
+  S2: { name: "1차 판독 후반부", questions: [VIEWPOINT], guide: [] },
   S3: { name: "병변 판정", questions: [LESION],
        guide: ["노란 윤곽선 안에 병변이 있고, 병변의 경계가 윤곽선과 맞는지 판정합니다.", "S1과 S2를 모두 마친 뒤에 진행합니다."] }
 };
@@ -302,7 +300,7 @@ function drawGuide() {
     q.options.forEach((o, i) => li.append(i ? " / " : "", el("kbd", { textContent: o.key }), o.label));
     list.append(li);
   }
-  if (info.questions.includes(ARTIFACT)) list.append(el("li", { textContent: "'없음'은 다른 아티팩트와 함께 고를 수 없습니다." }));
+  if (info.questions.includes(VIEWPOINT)) list.append(el("li", { textContent: "어느 쪽인지 판단할 수 없을 때만 '모르겠다'를 고릅니다." }));
   list.append(el("li", {}, el("kbd", { textContent: "Enter" }), "다음 영상"));
   list.append(el("li", { textContent: "이전 영상으로 돌아갈 수 없고, 제출한 답은 고칠 수 없습니다." }));
   g.append(list);
@@ -346,22 +344,12 @@ function buildForm() {
 }
 function choose(q, o) {
   if (phase !== "answer") return;
-  if (!q.many) answer[q.id] = new Set([o.value]);
-  else {
-    const set = answer[q.id] || new Set();
-    if (set.has(o.value)) set.delete(o.value);
-    else {
-      if (o.alone) set.clear();
-      else q.options.filter(x => x.alone).forEach(x => set.delete(x.value));
-      set.add(o.value);
-    }
-    answer[q.id] = set;
-  }
+  answer[q.id] = o.value;
   refreshForm();
 }
-const complete = () => SESSIONS[run.session].questions.every(q => answer[q.id] && answer[q.id].size > 0);
+const complete = () => SESSIONS[run.session].questions.every(q => answer[q.id]);
 function refreshForm() {
-  const picked = new Set(Object.values(answer).flatMap(s => [...s]));
+  const picked = new Set(Object.values(answer));
   for (const b of $("form").querySelectorAll("button")) {
     b.setAttribute("aria-pressed", String(picked.has(b.dataset.value)));
     b.disabled = phase !== "answer";
@@ -418,8 +406,7 @@ function submit() {
     shown_at: shownAt.toISOString(), submitted_at: new Date().toISOString(),
     duration_ms: Math.round(performance.now() - shownTick) });
   for (const q of SESSIONS[run.session].questions) {
-    if (q.many) for (const o of q.options) row[o.value] = answer[q.id].has(o.value) ? 1 : 0;
-    else row[q.id] = [...answer[q.id]][0];
+    row[q.id] = answer[q.id];
   }
   run.responses.push(row);
   const width = Math.round($("view").getBoundingClientRect().width);   // 영상이 표시된 크기(CSS px). 세션에서 가장 작았던 값을 파일명에 남긴다
@@ -430,7 +417,7 @@ function submit() {
   phase = "feedback";
   refreshForm();
   const right = run.training[id];
-  $("feedback").textContent = `${row.viewpoint === right ? "맞았습니다." : "틀렸습니다."} 정답: ${right}`;
+  $("feedback").textContent = `${row.viewpoint === right ? "맞았습니다. " : row.viewpoint === "unknown" ? "" : "틀렸습니다. "}정답: ${right}`;
   $("feedback").hidden = false;
   $("next").textContent = "다음";
 }
