@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="data:,">
 <title>영상 판독</title>
@@ -100,6 +100,7 @@
     </fieldset>
     <button id="begin" class="primary" disabled>시작</button>
     <p class="status" id="loadStatus" aria-live="polite"></p>
+    <button id="reset" hidden>시험 기록 지우고 처음부터</button>
   </section>
   <section class="panel" id="guide" hidden></section>
   <section class="panel" id="rules" hidden>
@@ -109,7 +110,7 @@
       <li>한번 시작한 기기에서 끝까지 진행하고, 창은 하나만 열어 주세요.</li>
       <li>답은 제출할 때마다 이 브라우저에 저장됩니다. 쉬었다가 할 때는 같은 컴퓨터의 같은 브라우저에서 이 링크를 다시 열면 이어집니다.</li>
       <li>시크릿(InPrivate) 창을 쓰거나 방문 기록을 지우면 저장된 답이 사라집니다. 휴대전화에서는 며칠 동안 열지 않아도 사라질 수 있으니, 시작한 세션은 되도록 그날 마쳐 주세요.</li>
-      <li>답은 자동으로 전송되지 않습니다. 세션을 마치면 다운로드되는 결과 파일을 담당자에게 보내 주세요.</li>
+      <li>답은 진행 중에, 그리고 세션을 마칠 때 담당자에게 자동으로 전송됩니다. 전송되지 않았다고 나오면 결과 파일을 담당자에게 보내 주세요.</li>
       <li>모든 세션이 끝날 때까지 다른 판독자와 영상이나 답에 대해 의논하지 마세요.</li>
     </ul>
   </section>
@@ -137,10 +138,11 @@
   <section class="panel">
     <h1>세션을 마쳤습니다</h1>
     <p id="endText"></p>
-    <p>다운로드된 결과 파일(CSV)을 담당자에게 보내 주세요. 답은 자동으로 전송되지 않습니다. 파일이 보이지 않으면 아래 버튼으로 다시 받을 수 있습니다.</p>
+    <p id="delivery" role="status"></p>
     <p id="endNext"></p>
+    <button id="resend" class="primary" hidden>다시 보내기</button>
     <button id="share" class="primary" hidden>결과 파일 보내기</button>
-    <button id="again" class="primary">결과 CSV 다시 받기</button>
+    <button id="again">결과 CSV 받기</button>
     <button id="home">처음 화면으로</button>
   </section>
 </main>
@@ -178,6 +180,8 @@ const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const NAMES = Object.keys(SESSIONS);
 const reader = (new URLSearchParams(location.search).get("r") || "").trim().toUpperCase();   // 개인 링크의 판독자 코드
+const TESTER = "TEST", ROOT = reader === TESTER ? "demo/" : "";   // 시험용 계정은 도형만 있는 자료를 읽는다
+const SYNC_EVERY = 5;   // 이만큼 답할 때마다 중간 결과를 보낸다
 let index = null, session = null, busy = false, files = new Map();   // files: 영상 ID → PNG
 let run = null;        // { reader, session, order, training, responses }
 let answer = {}, phase = "idle", shownAt = null, shownTick = 0, token = 0;
@@ -213,7 +217,7 @@ async function init() {
   if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|\bLine\//i.test(navigator.userAgent))
     return say("카카오톡 같은 앱 안에서 열린 화면에서는 답이 사라지거나 결과 파일을 받지 못할 수 있습니다. 메뉴에서 '다른 브라우저로 열기'를 누르거나, 링크를 복사해 Chrome이나 Safari에서 열어 주세요.");
   try {
-    const res = await fetch("data/index.json", { cache: "no-cache" });
+    const res = await fetch(ROOT + "data/index.json", { cache: "no-cache" });
     if (!res.ok) throw 0;
     index = await res.json();
   } catch { return say("판독 자료를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요."); }
@@ -226,9 +230,18 @@ async function init() {
   }
   const next = NAMES.find(s => !finished(s));
   session = next || NAMES.at(-1);
-  say(next ? `판독자 ${reader}. 다음에 할 세션이 골라져 있습니다. 시작을 누르면 영상이 한 장씩 나옵니다.` : `판독자 ${reader}. 모든 세션을 마쳤습니다. 감사합니다.`);
+  $("reset").hidden = reader !== TESTER;
+  const who = reader === TESTER ? "시험용 계정 (실제 판독 영상이 아닙니다)" : `판독자 ${reader}`;
+  say(next ? `${who}. 다음에 할 세션이 골라져 있습니다. 시작을 누르면 영상이 한 장씩 나옵니다.` : `${who}. 모든 세션을 마쳤습니다. 감사합니다.`);
   $("chooser").hidden = $("rules").hidden = false;
   refreshStart();
+  for (const s of NAMES) {   // 지난번에 전송하지 못한 결과를 다시 보낸다
+    const d = load(reader, s);
+    if (index.endpoint && finished(s) && !d.sent) {
+      await post("responses", { reader, session: s, ...d }).then(() => markSent(s), () => {});
+      refreshStart();
+    }
+  }
 }
 
 function refreshStart() {
@@ -237,7 +250,7 @@ function refreshStart() {
     const s = b.dataset.session, n = countOf(s), total = orderOf(s).length;
     b.setAttribute("aria-pressed", String(s === session));
     b.disabled = busy;
-    b.lastChild.textContent = n >= total ? "완료" : n ? `${n} / ${total}장` : `${total}장`;
+    b.lastChild.textContent = n >= total ? "완료" + (index.endpoint ? load(reader, s).sent ? " · 전송됨" : " · 전송 안 됨" : "") : n ? `${n} / ${total}장` : `${total}장`;
   }
   drawGuide();
   const before = load(reader, session), n = countOf(session), total = orderOf(session).length;
@@ -246,17 +259,20 @@ function refreshStart() {
   $("doneRow").hidden = !missing.length;
   $("doneText").textContent = `이 브라우저에 ${missing.join(", ")} 완료 기록이 없습니다. 다른 곳에서 이미 마쳤습니다.`;
   if (differs) setStatus("sessionStatus", "이 브라우저에 같은 판독자와 세션의 다른 순서 기록이 있습니다. 담당자에게 알려 주세요.", true);
-  else setStatus("sessionStatus", SESSIONS[session].name + (session === "S1" && !n ? ": Q 결과를 보내고 담당자의 안내를 받은 뒤 시작해 주세요." : ""));
+  else setStatus("sessionStatus", SESSIONS[session].name + (session === "S1" && !n ? ": Q를 마친 뒤 담당자의 안내를 받은 뒤 시작해 주세요." : ""));
   $("begin").textContent = busy ? "불러오는 중" : n >= total ? "결과 보기 (완료한 세션)" : n ? `이어서 시작 (${n + 1} / ${total})` : "시작";
   $("begin").disabled = Boolean(busy || differs || (missing.length && !$("doneCheck").checked));
 }
+
+const sha256 = async blob =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2, "0")).join("");
 
 /* 세션의 영상을 시작 전에 모두 받아 둔다. 판독 시간에 전송 시간이 섞이지 않고, 도중에 인터넷이 끊겨도 된다. */
 async function loadImages(s) {
   const parts = index.sessions[s], total = parts.reduce((a, p) => a + p.bytes, 0), map = new Map();
   let got = 0;
   await Promise.all(parts.map(async p => {
-    const res = await fetch(p.file);
+    const res = await fetch(ROOT + p.file);
     if (!res.ok) throw new Error(p.file);
     const stream = res.body.getReader(), chunks = [];
     for (let r; !(r = await stream.read()).done;) {
@@ -265,8 +281,7 @@ async function loadImages(s) {
       setStatus("loadStatus", `영상을 불러오는 중입니다. ${Math.min(100, Math.floor(100 * got / total))}%`);
     }
     const blob = new Blob(chunks);
-    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map(x => x.toString(16).padStart(2, "0")).join("");
-    if (hash !== p.sha256) throw new Error(p.file);
+    if (await sha256(blob) !== p.sha256) throw new Error(p.file);
     for (const [id, start, size] of p.images) map.set(id, blob.slice(start, start + size, "image/png"));
   }));
   if (!orderOf(s).every(id => map.has(id))) throw new Error(s);
@@ -410,6 +425,7 @@ function submit() {
   const width = Math.round($("view").getBoundingClientRect().width);   // 영상이 표시된 크기(CSS px). 세션에서 가장 작았던 값을 파일명에 남긴다
   run.width = Math.min(run.width ?? width, width);
   save();
+  if (index.endpoint && run.responses.length % SYNC_EVERY === 0 && run.responses.length < run.order.length) post("partial", run).catch(() => {});
   if (!Object.hasOwn(run.training, id)) return showNext();
   phase = "feedback";
   refreshForm();
@@ -438,11 +454,11 @@ document.addEventListener("keydown", e => {
 });
 
 /* ---------- 결과 파일 ---------- */
-function resultFile(prefix) {
+function resultFile(prefix, data = run) {
   const t = new Date(), p = x => String(x).padStart(2, "0");
   const stamp = `${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
-  const text = [COLUMNS, ...run.responses.map(r => COLUMNS.map(c => r[c]))].map(r => r.join(",")).join("\n") + "\n";
-  return new File([text], `${prefix}_${run.reader}_${run.session}_${stamp}${run.width ? `_w${run.width}` : ""}.csv`, { type: "text/csv" });
+  const text = [COLUMNS, ...data.responses.map(r => COLUMNS.map(c => r[c]))].map(r => r.join(",")).join("\n") + "\n";
+  return new File([text], `${prefix}_${data.reader}_${data.session}_${stamp}${data.width ? `_w${data.width}` : ""}.csv`, { type: "text/csv" });
 }
 function download(prefix) {
   const file = resultFile(prefix);
@@ -452,6 +468,39 @@ function download(prefix) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+/* 담당자의 Google 드라이브로 보낸다. 저장된 내용의 해시가 같아야 전송된 것으로 본다. */
+async function post(prefix, data) {
+  if (!index.endpoint) throw new Error("no endpoint");
+  const file = resultFile(prefix, data);
+  const body = JSON.stringify({ reader: data.reader, session: data.session, done: prefix === "responses", name: file.name, text: await file.text() });
+  const hash = await sha256(file);
+  const answer = await (await fetch(index.endpoint, { method: "POST", body, signal: AbortSignal.timeout?.(45000) })).json();
+  if (!answer.ok || answer.sha256 !== hash) throw new Error(answer.error || "hash");
+}
+function markSent(s) {
+  try { localStorage.setItem(storeKey(reader, s), JSON.stringify({ ...load(reader, s), sent: true })); } catch { /* 다음에 다시 보내도 같은 결과는 한 번만 저장된다 */ }
+}
+async function deliver(auto) {
+  const show = (text, failed) => {
+    $("delivery").textContent = text;
+    $("resend").hidden = !(failed && index.endpoint);
+    $("share").hidden = !(failed && matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [resultFile("responses")] }));
+  };
+  const sent = () => show("결과가 담당자에게 전송되었습니다. 이제 창을 닫아도 됩니다.");
+  if (load(run.reader, run.session)?.sent) return sent();
+  show("결과를 보내는 중입니다. 창을 닫지 말고 잠시 기다려 주세요.");
+  try {
+    await post("responses", run);
+    markSent(run.session);
+    sent();
+  } catch {
+    show((index.endpoint ? "결과가 전송되지 않았습니다. 인터넷 연결을 확인하고 '다시 보내기'를 눌러 주세요. 그래도 안 되면 " : "") +
+      "결과 파일(CSV)을 담당자에게 직접 보내 주세요.", true);
+    if (auto) download("responses");
+  }
+}
+$("resend").addEventListener("click", () => deliver(false));
+$("reset").addEventListener("click", () => { for (const s of NAMES) localStorage.removeItem(storeKey(TESTER, s)); location.reload(); });
 $("backup").addEventListener("click", e => { download("backup"); e.currentTarget.blur(); });
 $("again").addEventListener("click", () => download("responses"));
 $("share").addEventListener("click", () => navigator.share({ files: [resultFile("responses")] }).catch(() => {}));
@@ -463,9 +512,8 @@ function finish(auto) {
   $("end").hidden = false;
   $("endText").textContent = `판독자 ${run.reader}, 세션 ${run.session}: ${run.responses.length}장을 모두 판독했습니다.`;
   $("endNext").textContent = run.session === "Q" ? "S1은 담당자의 안내를 받은 뒤 시작해 주세요." : run.session === "S3" ? "판독이 모두 끝났습니다. 감사합니다." : "";
-  $("share").hidden = !(matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [resultFile("responses")] }));
   scrollTo(0, 0);
-  if (auto) download("responses");
+  deliver(auto);
 }
 init();
 </script>
